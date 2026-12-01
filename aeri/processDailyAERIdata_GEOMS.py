@@ -133,7 +133,7 @@ def variables(d, have_qc, debug_temp, bias_vars):
                         'observation period"). Start/stop = DATETIME +/- INTEGRATION.TIME/2.', 'MJD2K',
                         '0.0;86400.0;s', 'minmax', dtype='f8'),
         'INTEGRATION.TIME': var(d['sceneViewDuration'], 'Scan duration', 'From sceneViewDuration in the AERI '
-                                'summary file; varies scan to scan.', 's', '0.0;1.0;s', (0, 60)),
+                                'summary file; varies scan to scan.', 's', '0.0;1.0;s', (0, 300)),
         'LATITUDE.INSTRUMENT': var(np.full(nt, d['lat']), 'Inst. geolocation. Latitude north (decimal degrees) of '
                                    'the location of the instrument (+ for north; - for south)', d['coord_note'],
                                    *deg, (-90, 90)),
@@ -148,7 +148,7 @@ def variables(d, have_qc, debug_temp, bias_vars):
                         'flags can be found at https://gitlab.ssec.wisc.edu/aeri/aeri_quality_control', *rad,
                         (-100, 1000), dims='TW'),
         'RADIANCE_NOISE.EQUIVALENT': var(d['nen'], 'Sky noise equivalent radiance (NESR)', 'SkyNENch1 values '
-                                         'interpolated to match radiance wavenumbers', *rad, (0, 1000), dims='TW'),
+                                         'interpolated to match radiance wavenumbers', *rad, (0, 1e5), dims='TW'),
         'RADIANCE_CALIBRATION.UNCERTAINTY': var(d['cal_error'], 'Absolute calibration error 1-sigma absolute '
                                                 'calibration error for the radiance. Calculated based on ambient '
                                                 'blackbody apex temperature.', '1-sigma absolute calibration error '

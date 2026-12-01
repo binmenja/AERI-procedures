@@ -632,7 +632,7 @@ for i = 1:length(aeri_files)
             netcdf.putAtt(ncid, integtime_varid, 'VAR_UNITS', 's');
             netcdf.putAtt(ncid, integtime_varid, 'VAR_SI_CONVERSION', '0.0;1.0;s');
             netcdf.putAtt(ncid, integtime_varid, 'VAR_VALID_MIN', single(0.0));
-            netcdf.putAtt(ncid, integtime_varid, 'VAR_VALID_MAX', single(60.0));
+            netcdf.putAtt(ncid, integtime_varid, 'VAR_VALID_MAX', single(300.0));
             netcdf.putAtt(ncid, integtime_varid, 'VAR_FILL_VALUE', single(-9999.0));
 
             % LATITUDE.INSTRUMENT
@@ -710,7 +710,7 @@ for i = 1:length(aeri_files)
             netcdf.putAtt(ncid, skynen_varid, 'VAR_UNITS', 'mW m-2 sr-1 cm-1');
             netcdf.putAtt(ncid, skynen_varid, 'VAR_SI_CONVERSION', '0.0;0.1;kg m-1 sr-1 s-3');
             netcdf.putAtt(ncid, skynen_varid, 'VAR_VALID_MIN', single(0.0));
-            netcdf.putAtt(ncid, skynen_varid, 'VAR_VALID_MAX', single(1000.0));
+            netcdf.putAtt(ncid, skynen_varid, 'VAR_VALID_MAX', single(1e5));
             netcdf.putAtt(ncid, skynen_varid, 'VAR_FILL_VALUE', single(-9999.0));
 
             % RESPONSIVITY_SPECTRAL
