@@ -224,7 +224,7 @@ def global_attributes(location, data_location, serial, start, stop, var_names, f
              FILE_ACCESS='EARTHCARE' if earthcare else owner,
              FILE_PROJECT_ID='AOID39821' if earthcare else 'Unknown', FILE_DOI=' ',
              FILE_ASSOCIATION='EARTHCARE' if earthcare else owner,
-             FILE_META_VERSION='04R114;CUSTOM' if earthcare else '04R001;IDLCR8HDF')
+             FILE_META_VERSION='04R117;CUSTOM' if earthcare else '04R001;IDLCR8HDF')
     return g
 
 

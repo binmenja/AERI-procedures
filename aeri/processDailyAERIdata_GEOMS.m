@@ -960,7 +960,7 @@ for i = 1:length(aeri_files)
             netcdf.putAtt(ncid, netcdf.getConstant('NC_GLOBAL'), 'FILE_DOI', ' ');
             if is_earthcare
                 netcdf.putAtt(ncid, netcdf.getConstant('NC_GLOBAL'), 'FILE_ASSOCIATION', 'EARTHCARE');
-                string_meta_version = '04R114;CUSTOM';
+                string_meta_version = '04R117;CUSTOM';
             else
                 netcdf.putAtt(ncid, netcdf.getConstant('NC_GLOBAL'), 'FILE_ASSOCIATION', 'Benjamin Riot-Bretêcher;');
                 string_meta_version = strcat('04R',data_file_version, ';IDLCR8HDF');
