@@ -268,6 +268,10 @@ Common issues:
 
 The scripts are Jonathan Gero's (UW-SSEC), with the RNC/SUM conversion done by the AERI Armory and LBLRTM run on Rorqual. Full procedure, inputs and checks: [`aeri/spectral_calibration/README.md`](aeri/spectral_calibration/README.md).
 
+## AERI PC fixes (spurious reboots)
+
+**Run once on each AERI PC (done on Gault and Burnside in Dec 2026, mobile still to do).** Until then the AERIs rebooted (instrument and PC) one to four times a day, with 10 to 25 min gaps each time and sometimes no data until midnight. This was caused by the startup scripts on the PC, not by the instrument. `apply_fixes.sh` runs in Cygwin on the AERI PC. It changes go.sh, ingest_monitor.py, the watchdog, the archive cron job and process_aeri.sh. It lists what it would change and asks before doing anything, and it keeps every original (`_og` files plus `undo.sh`). Details: [`aeri/pc_fixes/README.md`](aeri/pc_fixes/README.md).
+
 ## Contact
 
 For questions or issues with these scripts, contact:
