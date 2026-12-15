@@ -4,3 +4,5 @@
 .DS_Store
 /sondes/
 /radiometer/
+__pycache__/
+*.pyc
