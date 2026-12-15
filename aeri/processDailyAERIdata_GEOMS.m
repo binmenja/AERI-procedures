@@ -357,7 +357,9 @@ for i = 1:length(aeri_files)
             };
             
             bias_temps = struct();
+            c1_temp_desc = cell(size(c1_temp_vars));
             for v = 1:length(c1_temp_vars)
+                c1_temp_desc{v} = srcLongname(aeri_file, c1_temp_vars{v}, c1_temp_vars{v});
                 try
                     tmp_data = ncread(aeri_file, c1_temp_vars{v});
                     bias_temps.(c1_temp_vars{v}) = tmp_data(pos_aeri);
@@ -867,6 +869,11 @@ for i = 1:length(aeri_files)
 
             if doBiasVars
                 netcdf.putAtt(ncid, sceneMir_id, 'VAR_NAME', 'sceneMirrorTemp');
+                netcdf.putAtt(ncid, sceneMir_id, 'VAR_DESCRIPTION', [srcLongname(sum_file, 'sceneMirrorTemp', 'Scene mirror temperature') ', from SUM file']);
+                netcdf.putAtt(ncid, sceneMir_id, 'VAR_SIZE', sprintf('%d', length(time_seconds)));
+                netcdf.putAtt(ncid, sceneMir_id, 'VAR_DEPEND', 'DATETIME');
+                netcdf.putAtt(ncid, sceneMir_id, 'VAR_DATA_TYPE', 'REAL');
+                netcdf.putAtt(ncid, sceneMir_id, 'VAR_UNITS', 'degrees_Kelvin');
                 netcdf.putAtt(ncid, encRH_id, 'VAR_NAME', 'interferometerEnclosureRelativeHumidity');
                 netcdf.putAtt(ncid, encRH_id, 'VAR_DESCRIPTION', 'Relative humidity in the interferometer enclosure, from SUM file');
                 netcdf.putAtt(ncid, encRH_id, 'VAR_SIZE', sprintf('%d', length(time_seconds)));
@@ -879,14 +886,22 @@ for i = 1:length(aeri_files)
                 netcdf.putAtt(ncid, coolI_id, 'VAR_DEPEND', 'DATETIME');
                 netcdf.putAtt(ncid, coolI_id, 'VAR_DATA_TYPE', 'REAL');
                 netcdf.putAtt(ncid, coolI_id, 'VAR_UNITS', 'A');
-                netcdf.putAtt(ncid, bbsup_id, 'VAR_NAME', 'BBsupportStructureTemp');
-                netcdf.putAtt(ncid, enc_id, 'VAR_NAME', 'sceneMirPosEncoder');
-                netcdf.putAtt(ncid, bbApex_id, 'VAR_NAME', 'ref1BlackbodyApexTemp');
-                netcdf.putAtt(ncid, bbBot_id, 'VAR_NAME', 'ref1BlackbodyBottomRimTemp');
+                f1_vars = {bbsup_id, 'BBsupportStructureTemp', 'Blackbody support structure temperature', 'degrees_Kelvin'; ...
+                           enc_id, 'sceneMirPosEncoder', 'Scene mirror position encoder value', 'count'; ...
+                           bbApex_id, 'ref1BlackbodyApexTemp', 'Reference blackbody 1 apex temperature', 'degrees_Kelvin'; ...
+                           bbBot_id, 'ref1BlackbodyBottomRimTemp', 'Reference blackbody 1 bottom rim temperature', 'degrees_Kelvin'};
+                for v = 1:size(f1_vars, 1)
+                    netcdf.putAtt(ncid, f1_vars{v,1}, 'VAR_NAME', f1_vars{v,2});
+                    netcdf.putAtt(ncid, f1_vars{v,1}, 'VAR_DESCRIPTION', [srcLongname(f1_file, f1_vars{v,2}, f1_vars{v,3}) ', from F1 file']);
+                    netcdf.putAtt(ncid, f1_vars{v,1}, 'VAR_SIZE', sprintf('%d', length(time_seconds)));
+                    netcdf.putAtt(ncid, f1_vars{v,1}, 'VAR_DEPEND', 'DATETIME');
+                    netcdf.putAtt(ncid, f1_vars{v,1}, 'VAR_DATA_TYPE', 'REAL');
+                    netcdf.putAtt(ncid, f1_vars{v,1}, 'VAR_UNITS', f1_vars{v,4});
+                end
                 
                 for v = 1:length(c1_temp_vars)
                     netcdf.putAtt(ncid, c1_temp_ids(v), 'VAR_NAME', c1_temp_vars{v});
-                    netcdf.putAtt(ncid, c1_temp_ids(v), 'VAR_DESCRIPTION', [c1_temp_vars{v} ' from AERI file']);
+                    netcdf.putAtt(ncid, c1_temp_ids(v), 'VAR_DESCRIPTION', [c1_temp_desc{v} ', from C1 file']);
                     netcdf.putAtt(ncid, c1_temp_ids(v), 'VAR_NOTES', ' ');
                     netcdf.putAtt(ncid, c1_temp_ids(v), 'VAR_SIZE', sprintf('%d', length(time_seconds)));
                     netcdf.putAtt(ncid, c1_temp_ids(v), 'VAR_DEPEND', 'DATETIME');
@@ -1055,5 +1070,15 @@ for k = 1:size(units, 1)
         serial = units{k, 2};
         return;
     end
+end
+end
+
+function ln = srcLongname(file, var, fallback)
+% long name of a variable in an AERI netCDF file (attribute "longname"), or fallback
+ln = fallback;
+if isempty(file), return; end
+try
+    ln = char(ncreadatt(file, var, 'longname'));
+catch
 end
 end
