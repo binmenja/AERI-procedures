@@ -2,13 +2,13 @@
 """AERI Armory netCDF files -> GEOMS netCDF. Python version of processDailyAERIdata_GEOMS.m.
 
     from processDailyAERIdata_GEOMS import process_daily_aeri_geoms
-    process_daily_aeri_geoms(root_dir, debug_temp=False, bias_vars=False)
+    process_daily_aeri_geoms(root_dir, debug_temp=False, bias_vars=False, with_ch2=False)
 
 or from a terminal:
-    python processDailyAERIdata_GEOMS.py ROOT_DIR [--debug-temp] [--bias-vars]
+    python processDailyAERIdata_GEOMS.py ROOT_DIR [--debug-temp] [--bias-vars] [--ch2]
 
 Author: Benjamin Riot-Bretêcher, McGill University, 2026
-Last modified: 2026-11-02
+Last modified: 2026-12-17
 """
 
 import argparse
@@ -77,6 +77,15 @@ def match(t1, t2, tol=1.0):
     return i1[first], i2
 
 
+def interp_extrap(x, xp, fp):
+    """np.interp with linear extrapolation from the end segments (as MATLAB interp1 'linear', 'extrap')."""
+    y = np.interp(x, xp, fp)
+    lo, hi = x < xp[0], x > xp[-1]
+    y[lo] = fp[0] + (x[lo] - xp[0]) * (fp[1] - fp[0]) / (xp[1] - xp[0])
+    y[hi] = fp[-1] + (x[hi] - xp[-1]) * (fp[-1] - fp[-2]) / (xp[-1] - xp[-2])
+    return y
+
+
 def planck(wnum, temp):
     """Radiance in mW / (m2 sr cm-1), shape (len(temp), len(wnum))."""
     return 1e3 * 1.191066e-8 * wnum ** 3 / np.expm1(1.438833 * wnum / temp[:, None])
@@ -125,6 +134,12 @@ def variables(d, have_qc, debug_temp, bias_vars):
     """All output variables, in file order. d holds the matched data of one day."""
     nt = len(d['time'])
     rad = 'mW m-2 sr-1 cm-1', '0.0;0.1;kg m-1 sr-1 s-3'
+    n1, w = d.get('n_ch1'), d['wnum']  # n_ch1 only when channel 2 is added
+    wnum_note = (f'Channel 1 (C1 file, {w[0]:.2f}-{w[n1 - 1]:.2f} cm-1, {n1} points) then channel 2 (C2 file, '
+                 f'{w[n1]:.2f}-{w[-1]:.2f} cm-1)' if n1 else ' ')
+    nen_note = ('SkyNENch1 (channel 1) and SkyNENch2 (channel 2) values' if n1 else 'SkyNENch1 values')
+    resp_note = ('ResponsivitySpectralAveragesCh1 (channel 1) and ResponsivitySpectralAveragesCh2 (channel 2)'
+                 if n1 else 'ResponsivitySpectralAveragesCh1')
     deg = 'deg', '0.0;1.74533E-2;rad'
     v = {
         'DATETIME': var((d['time'] - 946684800) / 86400, 'Mean time of the measurement sequence used for each '
@@ -142,12 +157,12 @@ def variables(d, have_qc, debug_temp, bias_vars):
                                     *deg, (-180, 180)),
         'ALTITUDE.INSTRUMENT': var(np.full(nt, d['alt']), 'Inst. geolocation. Altitude of the instrument relative '
                                    'to the location site', d['coord_note'], 'm', '0.0;1.0;m', (-500, 10000)),
-        'WAVENUMBER': var(d['wnum'], 'Spectral wavenumber', ' ', 'cm-1', '0.0;1.0E2;m-1', 'minmax', dims='W'),
+        'WAVENUMBER': var(d['wnum'], 'Spectral wavenumber', wnum_note, 'cm-1', '0.0;1.0E2;m-1', 'minmax', dims='W'),
         'RADIANCE': var(d['rad'], 'Calibrated Atmospheric Radiance', 'Atmospheric infrared radiance spectra. Use '
                         'FLAG.MEASUREMENT.QUALITY to filter data based on quality control flags. Details about the '
                         'flags can be found at https://gitlab.ssec.wisc.edu/aeri/aeri_quality_control', *rad,
                         (-100, 1000), dims='TW'),
-        'RADIANCE_NOISE.EQUIVALENT': var(d['nen'], 'Sky noise equivalent radiance (NESR)', 'SkyNENch1 values '
+        'RADIANCE_NOISE.EQUIVALENT': var(d['nen'], 'Sky noise equivalent radiance (NESR)', f'{nen_note} '
                                          'interpolated to match radiance wavenumbers', *rad, (0, 1e5), dims='TW'),
         'RADIANCE_CALIBRATION.UNCERTAINTY': var(d['cal_error'], 'Absolute calibration error 1-sigma absolute '
                                                 'calibration error for the radiance. Calculated based on ambient '
@@ -156,7 +171,7 @@ def variables(d, have_qc, debug_temp, bias_vars):
                                                 'temperature.', *rad, (0, 1000), dims='TW'),
         'RADIANCE_FOV': var(d['fov'], 'Measurement field-of-view', 'Full-angle zenith FOV = 2 x FFOVhalfAngle from '
                             'the AERI summary file.', 'mrad', '0.0;1.0E-3;rad', (0, 100), dims=''),
-        'RESPONSIVITY_SPECTRAL': var(d['resp'], 'Responsivity spectral averages', 'ResponsivitySpectralAveragesCh1 '
+        'RESPONSIVITY_SPECTRAL': var(d['resp'], 'Responsivity spectral averages', f'{resp_note} '
                                      'interpolated to radiance wavenumbers, in counts per mW-1 m2 sr cm.',
                                      'mW-1 m2 sr cm', '0.0;10.0;s3 m sr kg-1', (0, 10000), dims='TW'),
         'FLAG.MEASUREMENT.QUALITY': var(d['flags'], 'Quality control bitmask flag',
@@ -198,7 +213,7 @@ def variables(d, have_qc, debug_temp, bias_vars):
     return v
 
 
-def global_attributes(location, data_location, serial, start, stop, var_names, filename, earthcare):
+def global_attributes(location, data_location, serial, start, stop, var_names, filename, earthcare, ch2=False):
     address = '805 Sherbrooke St W Montreal;QC H3A 0B9;CANADA'
     owner = 'Benjamin Riot-Bretêcher;'
     g = {}
@@ -210,7 +225,7 @@ def global_attributes(location, data_location, serial, start, stop, var_names, f
                              ('DS', 'Riot-Bretecher;Benjamin', 'benjamin.riotbretecher@mail.mcgill.ca')]:
         g.update({f'{who}_NAME': name, f'{who}_AFFILIATION': 'McGill University;MCGILL',
                   f'{who}_ADDRESS': address, f'{who}_EMAIL': email})
-    g.update(DATA_DESCRIPTION=f'Processed AERI radiance data from {location}',
+    g.update(DATA_DESCRIPTION=f'Processed AERI radiance data from {location}' + ', channels 1 and 2' * ch2,
              DATA_DISCIPLINE='ATMOSPHERIC.PHYSICS;INSITU;GROUNDBASED', DATA_GROUP='EXPERIMENTAL;SCALAR.STATIONARY',
              DATA_LOCATION=data_location, DATA_SOURCE=f'AERI_MCGILL{serial}', DATA_VARIABLES=';'.join(var_names),
              DATA_START_DATE=start, DATA_STOP_DATE=stop, DATA_FILE_VERSION='001', DATA_MODIFICATIONS='Version 001',
@@ -268,7 +283,7 @@ def write_geoms(path, v, globals_):
         ds.setncatts(globals_)
 
 
-def process_day(c1_file, debug_temp=False, bias_vars=False):
+def process_day(c1_file, debug_temp=False, bias_vars=False, with_ch2=False):
     ae_dir = os.path.dirname(os.path.dirname(c1_file))  # inputs are looked up in the same AE folder
     date = re.findall(r'\d+', os.path.basename(c1_file))[0]
 
@@ -309,6 +324,30 @@ def process_day(c1_file, debug_temp=False, bias_vars=False):
              nen=np.array([np.interp(wnum, sm['wnum1'], row) for row in sm['SkyNENch1'][isum]]),
              resp=np.array([np.interp(wnum, sm['wnum1'], row) for row in sm['ResponsivitySpectralAveragesCh1'][isum]]),
              cal_error=0.01 * planck(wnum.astype(float), sm['ABBapexTemp'][isum].astype(float)) / 3)  # 1% = 3 sigma
+
+    # channel 2: C2 spectra matched to the channel 1 times, added after channel 1 (the first C2 point repeats the
+    # last C1 point at 1799.86 cm-1 and is dropped); times with no C2 spectrum get the fill value
+    c2_file = c1_file.replace('C1_rnc.nc', 'C2_rnc.nc')
+    if with_ch2 and not os.path.exists(c2_file):
+        warnings.warn(f'no C2 file {c2_file}: channel 2 is skipped for this day')
+    elif with_ch2:
+        c2 = read(c2_file, 'mean_rad', 'wnum1')
+        sm2 = read(sum_file, 'SkyNENch2', 'ResponsivitySpectralAveragesCh2', 'wnum2')
+        keep = c2['wnum1'] > wnum[-1] + 0.1
+        w2 = c2['wnum1'][keep]
+        i1, i2 = match(d['time'], c2['time'])
+        rad2 = np.full((len(ic), keep.sum()), FILL, dtype=d['rad'].dtype)
+        rad2[i1] = c2['mean_rad'][i2][:, keep]
+        print(f'Channel 2: {len(i1)} of {len(ic)} spectra matched in time')
+        # the SUM channel 2 grid ends at 3000.24 cm-1: extrapolated above, as in the MATLAB version
+        x2, xs = w2.astype(float), sm2['wnum2'].astype(float)
+        nen2 = np.array([interp_extrap(x2, xs, row.astype(float)) for row in sm2['SkyNENch2'][isum]])
+        resp2 = np.array([interp_extrap(x2, xs, row.astype(float))
+                          for row in sm2['ResponsivitySpectralAveragesCh2'][isum]])
+        d.update(n_ch1=len(wnum), wnum=np.concatenate([wnum, w2]), rad=np.hstack([d['rad'], rad2]),
+                 nen=np.hstack([d['nen'], nen2]), resp=np.hstack([d['resp'], resp2]),
+                 cal_error=np.hstack([d['cal_error'], 0.01 * planck(w2.astype(float),
+                                                                    sm['ABBapexTemp'][isum].astype(float)) / 3]))
     for n in ['sceneViewDuration', 'outsideAirTemp', 'atmosphericPressure', 'sceneMirrorTemp',
               'interferometerEnclosureRelativeHumidity', 'coolerCurrent', *DEBUG_VARS]:
         d[n] = sm[n][isum] if n in sm else None
@@ -347,20 +386,22 @@ def process_day(c1_file, debug_temp=False, bias_vars=False):
 
     v = variables(d, qc_file is not None, debug_temp or bias_vars, bias_vars)
     write_geoms(path, v, global_attributes(location, data_location, serial, start, stop, list(v), filename,
-                                           earthcare))
+                                           earthcare, 'n_ch1' in d))
     print(f'{location} {start}: {len(ic)} spectra -> {path}')
 
 
-def process_daily_aeri_geoms(root_dir, debug_temp=False, bias_vars=False):
+def process_daily_aeri_geoms(root_dir, debug_temp=False, bias_vars=False, with_ch2=False):
     """Write one GEOMS file per *C1_rnc.nc found under root_dir (same as processDailyAERIdata_GEOMS.m).
 
     root_dir   folder searched recursively for *C1_rnc.nc files
     debug_temp add engineering temperatures
     bias_vars  add bias variables (implies debug_temp)
+    with_ch2   add channel 2 (1800-3020 cm-1, C2 file) after channel 1 on the same WAVENUMBER axis
+               (default: channel 1 only, 520-1800 cm-1)
     """
     for c1_file in sorted(glob.glob(os.path.join(root_dir, '**', '*C1_rnc.nc'), recursive=True)):
         try:
-            process_day(c1_file, debug_temp, bias_vars)
+            process_day(c1_file, debug_temp, bias_vars, with_ch2)
         except Exception as err:
             warnings.warn(f'{c1_file}: {err!r}')
 
@@ -370,5 +411,6 @@ if __name__ == '__main__':
     p.add_argument('root_dir', help='folder searched recursively for *C1_rnc.nc files')
     p.add_argument('--debug-temp', action='store_true', help='add engineering temperatures')
     p.add_argument('--bias-vars', action='store_true', help='add bias variables (implies --debug-temp)')
+    p.add_argument('--ch2', action='store_true', help='add channel 2 (1800-3020 cm-1) after channel 1')
     a = p.parse_args()
-    process_daily_aeri_geoms(a.root_dir, a.debug_temp, a.bias_vars)
+    process_daily_aeri_geoms(a.root_dir, a.debug_temp, a.bias_vars, a.ch2)

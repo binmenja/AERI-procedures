@@ -1,4 +1,4 @@
-function [] = processDailyAERIdata_GEOMS(root_dir, mat, nc, debugTemp, doBiasVars)
+function [] = processDailyAERIdata_GEOMS(root_dir, mat, nc, debugTemp, doBiasVars, withCh2)
 % Function to process all AERI data in the specified directory
 % Inputs:
 % root_dir - root directory containing AERI data files
@@ -6,6 +6,8 @@ function [] = processDailyAERIdata_GEOMS(root_dir, mat, nc, debugTemp, doBiasVar
 % nc - boolean flag to save data in netCDF (GEOMS) format
 % debugTemp - boolean flag to include additional temperature variables
 % doBiasVars - boolean flag to include bias variables
+% withCh2 - boolean flag to add channel 2 (1800-3020 cm-1, from the C2 file) after channel 1
+%           on the same WAVENUMBER axis, default off (channel 1 only, 520-1800 cm-1)
 %
 % Outputs:
 % all_rad - cleaned radiometric data
@@ -17,6 +19,7 @@ close all;
 
 if nargin < 4 || isempty(debugTemp), debugTemp = false; end 
 if nargin < 5 || isempty(doBiasVars), doBiasVars = false; end 
+if nargin < 6 || isempty(withCh2), withCh2 = false; end
 
 if doBiasVars
     debugTemp = true; 
@@ -263,6 +266,11 @@ for i = 1:length(aeri_files)
         sum_timeoff = ncread(sum_file, 'time_offset');
         skyNENch1 = ncread(sum_file, 'SkyNENch1');
         respSpecAVGch1 = ncread(sum_file, 'ResponsivitySpectralAveragesCh1');
+        if withCh2
+            skyNENch2 = ncread(sum_file, 'SkyNENch2');
+            respSpecAVGch2 = ncread(sum_file, 'ResponsivitySpectralAveragesCh2');
+            sum_wnum2 = ncread(sum_file, 'wnum2');
+        end
         ABB_apex_temp = ncread(sum_file, 'ABBapexTemp');
         sum_wnum = ncread(sum_file, 'wnum1');
         sceneViewDuration = ncread(sum_file, 'sceneViewDuration');
@@ -323,6 +331,35 @@ for i = 1:length(aeri_files)
         dates = datetime(common_seconds, 'ConvertFrom', 'posixtime');
         skyNENch1 = skyNENch1(:, pos_sum);
         respSpecAVGch1 = respSpecAVGch1(:, pos_sum);
+
+        % Channel 2: C2 spectra matched to the channel 1 times; added after channel 1 (the first C2
+        % point repeats the last C1 point at 1799.86 cm-1 and is dropped). Times with no C2 spectrum
+        % get the fill value.
+        n_ch1 = length(wnum);
+        if withCh2
+            c2_file = strrep(aeri_file, 'C1_rnc.nc', 'C2_rnc.nc');
+            if ~isfile(c2_file)
+                warning('No C2 file %s: channel 2 is skipped for this day.', c2_file);
+                withCh2_day = false;
+            else
+                withCh2_day = true;
+                c2_seconds = double(ncread(c2_file, 'time_offset')) + double(ncread(c2_file, 'base_time'));
+                if c2_seconds(1) > 2e12, c2_seconds = c2_seconds / 1000; end
+                rad2 = ncread(c2_file, 'mean_rad');
+                wnum2 = ncread(c2_file, 'wnum1');
+                keep2 = wnum2 > wnum(end) + 0.1;
+                [i_c1, i_c2] = findCloseTimestamps(common_seconds, c2_seconds, max_time_diff);
+                rad2_matched = -9999 * ones(nnz(keep2), length(common_seconds));
+                rad2_matched(:, i_c1) = rad2(keep2, i_c2);
+                fprintf('Channel 2: %d of %d spectra matched in time\n', length(i_c1), length(common_seconds));
+                wnum = [wnum; wnum2(keep2)];
+                rad = [rad; rad2_matched];
+                skyNENch2 = skyNENch2(:, pos_sum);
+                respSpecAVGch2 = respSpecAVGch2(:, pos_sum);
+            end
+        else
+            withCh2_day = false;
+        end
         ABB_apex_temp = ABB_apex_temp(pos_sum);
         sceneViewDuration = sceneViewDuration(pos_sum);
         FFOVhalfAngle = FFOVhalfAngle(pos_sum);
@@ -409,8 +446,13 @@ for i = 1:length(aeri_files)
         absoluteCalError = 0.01.*Rad_ABB./3; % 1% of the radiance is 3 sigma
 
         % Interpolate skyNENch1 and respSpecAVGch1 to match AERI data wnum resolution
-        skyNENch1_interp = interp1(sum_wnum, skyNENch1, wnum, 'linear', 'extrap');
-        respSpecAVGch1_interp = interp1(sum_wnum, respSpecAVGch1, wnum, 'linear', 'extrap');
+        skyNENch1_interp = interp1(sum_wnum, skyNENch1, wnum(1:n_ch1), 'linear', 'extrap');
+        respSpecAVGch1_interp = interp1(sum_wnum, respSpecAVGch1, wnum(1:n_ch1), 'linear', 'extrap');
+        if withCh2_day
+            % channel 2 values on the channel 2 wavenumbers, after channel 1 (variable names kept)
+            skyNENch1_interp = [skyNENch1_interp; interp1(sum_wnum2, skyNENch2, wnum(n_ch1+1:end), 'linear', 'extrap')];
+            respSpecAVGch1_interp = [respSpecAVGch1_interp; interp1(sum_wnum2, respSpecAVGch2, wnum(n_ch1+1:end), 'linear', 'extrap')];
+        end
 
         % Process flag statistics for this file
         file_flag_counts = struct();
@@ -679,7 +721,11 @@ for i = 1:length(aeri_files)
             % WAVENUMBER
             netcdf.putAtt(ncid, wnum_varid, 'VAR_NAME', 'WAVENUMBER');
             netcdf.putAtt(ncid, wnum_varid, 'VAR_DESCRIPTION', 'Spectral wavenumber');
-            netcdf.putAtt(ncid, wnum_varid, 'VAR_NOTES', ' ');
+            if withCh2_day
+                netcdf.putAtt(ncid, wnum_varid, 'VAR_NOTES', sprintf('Channel 1 (C1 file, %.2f-%.2f cm-1, %d points) then channel 2 (C2 file, %.2f-%.2f cm-1)', wnum(1), wnum(n_ch1), n_ch1, wnum(n_ch1+1), wnum(end)));
+            else
+                netcdf.putAtt(ncid, wnum_varid, 'VAR_NOTES', ' ');
+            end
             netcdf.putAtt(ncid, wnum_varid, 'VAR_SIZE', sprintf('%d', length(wnum)));
             netcdf.putAtt(ncid, wnum_varid, 'VAR_DEPEND', 'WAVENUMBER');
             netcdf.putAtt(ncid, wnum_varid, 'VAR_DATA_TYPE', 'REAL');
@@ -705,7 +751,11 @@ for i = 1:length(aeri_files)
             % RADIANCE_NOISE.EQUIVALENT
             netcdf.putAtt(ncid, skynen_varid, 'VAR_NAME', 'RADIANCE_NOISE.EQUIVALENT');
             netcdf.putAtt(ncid, skynen_varid, 'VAR_DESCRIPTION', 'Sky noise equivalent radiance (NESR)');
-            netcdf.putAtt(ncid, skynen_varid, 'VAR_NOTES', 'SkyNENch1 values interpolated to match radiance wavenumbers');
+            if withCh2_day
+                netcdf.putAtt(ncid, skynen_varid, 'VAR_NOTES', 'SkyNENch1 (channel 1) and SkyNENch2 (channel 2) values interpolated to match radiance wavenumbers');
+            else
+                netcdf.putAtt(ncid, skynen_varid, 'VAR_NOTES', 'SkyNENch1 values interpolated to match radiance wavenumbers');
+            end
             netcdf.putAtt(ncid, skynen_varid, 'VAR_SIZE', sprintf('%d;%d', length(time_seconds), length(wnum)));
             netcdf.putAtt(ncid, skynen_varid, 'VAR_DEPEND', 'DATETIME;WAVENUMBER');
             netcdf.putAtt(ncid, skynen_varid, 'VAR_DATA_TYPE', 'REAL');
@@ -718,7 +768,11 @@ for i = 1:length(aeri_files)
             % RESPONSIVITY_SPECTRAL
             netcdf.putAtt(ncid, resp_varid, 'VAR_NAME', 'RESPONSIVITY_SPECTRAL');
             netcdf.putAtt(ncid, resp_varid, 'VAR_DESCRIPTION', 'Responsivity spectral averages');
-            netcdf.putAtt(ncid, resp_varid, 'VAR_NOTES', 'ResponsivitySpectralAveragesCh1 interpolated to radiance wavenumbers, in counts per mW-1 m2 sr cm.');
+            if withCh2_day
+                netcdf.putAtt(ncid, resp_varid, 'VAR_NOTES', 'ResponsivitySpectralAveragesCh1 (channel 1) and ResponsivitySpectralAveragesCh2 (channel 2) interpolated to radiance wavenumbers, in counts per mW-1 m2 sr cm.');
+            else
+                netcdf.putAtt(ncid, resp_varid, 'VAR_NOTES', 'ResponsivitySpectralAveragesCh1 interpolated to radiance wavenumbers, in counts per mW-1 m2 sr cm.');
+            end
             netcdf.putAtt(ncid, resp_varid, 'VAR_SIZE', sprintf('%d;%d', length(time_seconds), length(wnum)));
             netcdf.putAtt(ncid, resp_varid, 'VAR_DEPEND', 'DATETIME;WAVENUMBER');
             netcdf.putAtt(ncid, resp_varid, 'VAR_DATA_TYPE', 'REAL');
@@ -929,7 +983,7 @@ for i = 1:length(aeri_files)
             netcdf.putAtt(ncid, netcdf.getConstant('NC_GLOBAL'), 'DS_AFFILIATION', 'McGill University;MCGILL');
             netcdf.putAtt(ncid, netcdf.getConstant('NC_GLOBAL'), 'DS_ADDRESS', '805 Sherbrooke St W Montreal;QC H3A 0B9;CANADA');
             netcdf.putAtt(ncid, netcdf.getConstant('NC_GLOBAL'), 'DS_EMAIL', 'benjamin.riotbretecher@mail.mcgill.ca');
-            netcdf.putAtt(ncid, netcdf.getConstant('NC_GLOBAL'), 'DATA_DESCRIPTION', sprintf('Processed AERI radiance data from %s', location));
+            netcdf.putAtt(ncid, netcdf.getConstant('NC_GLOBAL'), 'DATA_DESCRIPTION', sprintf('Processed AERI radiance data from %s%s', location, repmat(', channels 1 and 2', 1, withCh2_day)));
             netcdf.putAtt(ncid, netcdf.getConstant('NC_GLOBAL'), 'DATA_DISCIPLINE', data_discipline);
             netcdf.putAtt(ncid, netcdf.getConstant('NC_GLOBAL'), 'DATA_GROUP', 'EXPERIMENTAL;SCALAR.STATIONARY');
             netcdf.putAtt(ncid, netcdf.getConstant('NC_GLOBAL'), 'DATA_LOCATION', data_location);
